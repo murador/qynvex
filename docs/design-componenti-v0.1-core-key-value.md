@@ -160,6 +160,47 @@ funzione associata, non un metodo con `self`. Le varianti dell'errore devono
 distinguere duplicato e chiave assente durante `update`; nomi e contenuto
 restano da definire. Non è previsto un `trait` di storage nella V0.1.
 
+## Diagramma di sequenza UML 2 — insert
+
+Il diagramma mostra il comportamento osservabile nei due casi. La verifica
+della presenza è logica: lo storage può usare l'API più adatta della `HashMap`,
+senza imporre una ricerca separata prima dell'inserimento.
+
+![Diagramma di sequenza dell'operazione insert](./sequenza-insert-v0.1.png)
+
+```plantuml
+@startuml
+actor "Applicazione Rust" as App
+participant "Core\nQynvex" as Core
+participant "Storage\nMemoryStore" as Store
+
+App -> Core : insert(key: &str, value: &[u8])
+Core -> Store : insert(key, value)
+note over Core, Store
+  Chiave e valore sono prestati;
+  la scrittura richiede &mut self.
+end note
+Store -> Store : valuta la presenza della chiave
+
+alt Chiave assente
+  Store -> Store : salva copie possedute di chiave e valore
+  Store --> Core : Ok(())
+  Core --> App : Ok(())
+else Chiave già presente
+  note right of Store
+    Stato invariato:
+    il valore esistente non viene sovrascritto.
+  end note
+  Store --> Core : Err(errore di duplicato)
+  Core --> App : Err(errore di duplicato)
+end
+@enduml
+```
+
+Il risultato è un `Result<(), QynvexError>`; il nome concreto della variante
+per il duplicato resta da definire. I valori sono byte arbitrari: lo storage
+non interpreta né converte il loro contenuto.
+
 ## Organizzazione proposta
 
 ```text

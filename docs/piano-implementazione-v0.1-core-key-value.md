@@ -8,6 +8,8 @@ minimo utilizzabile e verificabile, su cui aggiungere la persistenza in V0.2.
 
 Il piano deriva dalla [baseline architetturale](./baseline_architetturale1.0.md),
 in particolare dalle sezioni 4, 5, 6.1, 11.1, 12 e 13.1.
+Il [design delle componenti V0.1](./design-componenti-v0.1-core-key-value.md)
+descrive i confini dei moduli e i contratti proposti.
 
 ## Risultato atteso
 
@@ -38,23 +40,24 @@ vita dell'istanza: chiusura o riavvio comportano la perdita dei dati.
 
 ## Proposta per il contratto iniziale
 
-Per mantenere la prima API semplice e coerente con gli esempi della baseline:
+Il contratto mantiene le chiavi testuali e supporta valori binari arbitrari:
 
 - Le chiavi sono stringhe UTF-8.
-- I valori sono stringhe UTF-8 nella V0.1.
+- I valori sono sequenze arbitrarie di byte, possedute come `Vec<u8>`.
 - `insert` fallisce se la chiave esiste già.
 - `update` fallisce se la chiave non esiste.
 - `insert` e `update` restituiscono `Result<(), QynvexError>`.
-- `get` restituisce `Option<String>`: `None` indica una chiave assente.
+- `get` restituisce `Option<Vec<u8>>`: `None` indica una chiave assente e
+  `Some` contiene una copia indipendente del valore.
 - `delete` restituisce `bool`: `false` indica che la chiave non esisteva.
-- I metodi accettano chiavi e valori in prestito (`&str`) e lo storage ne
-  conserva copie possedute.
+- I metodi accettano chiavi `&str` e valori `&[u8]` in prestito; lo storage ne
+  conserva copie possedute. La codifica e decodifica del testo spettano al
+  chiamante; i byte non devono necessariamente essere UTF-8.
 - Un'istanza nuova parte vuota; non esiste un metodo `open(path)` in questa
   milestone, perché suggerirebbe una persistenza non ancora implementata.
 
-Queste scelte vanno confermate e documentate prima di stabilizzare l'API
-pubblica. Se si prevede di supportare valori binari, scegliere `Vec<u8>` prima
-di pubblicare la prima versione, anziché introdurre una migrazione API dopo.
+La scelta dei valori binari è stabilita; le altre scelte vanno confermate e
+documentate prima di stabilizzare l'API pubblica.
 
 ## Piano di lavoro
 
@@ -86,7 +89,7 @@ stringhe o conoscere lo storage.
 ### 3. Implementare lo storage in memoria
 
 - Creare il modulo storage e un'implementazione memory privata al crate.
-- Conservare le coppie in una `HashMap<String, String>`.
+- Conservare le coppie in una `HashMap<String, Vec<u8>>`.
 - Implementare le operazioni fondamentali preservando le semantiche definite
   nel contratto.
 - Non aggiungere persistenza, serializzazione o astrazioni di backend non
@@ -112,8 +115,8 @@ tramite l'API pubblica.
 - Aggiungere test d'integrazione per il flusso completo di utilizzo.
 - Verificare che due istanze siano indipendenti e che un'istanza appena creata
   sia vuota.
-- Verificare esplicitamente il comportamento con valori vuoti e chiavi
-  inesistenti.
+- Verificare esplicitamente valori vuoti, chiavi inesistenti, byte non UTF-8
+  e byte zero, oltre all'indipendenza della copia restituita da `get`.
 - Aggiungere un esempio minimo nel README o nella documentazione del crate.
 - Eseguire formattazione, test e lint disponibili nel progetto.
 
@@ -124,6 +127,8 @@ standard del repository.
 
 - Un'istanza nuova può essere creata senza configurazione di percorso.
 - `insert` salva una coppia e `get` restituisce il valore corrispondente.
+- I byte dei valori, inclusi byte zero e sequenze non UTF-8, sono restituiti
+  invariati; un valore vuoto è distinto da una chiave assente.
 - `insert` non sovrascrive silenziosamente una chiave già presente.
 - `update` modifica una chiave esistente e segnala una chiave assente.
 - `delete` rimuove il valore; una lettura successiva non lo trova.
@@ -142,9 +147,8 @@ componenti delle milestone successive.
 
 ## Rischi e decisioni da non rimandare
 
-- **Tipo dei valori:** `String` è coerente con l'esempio architetturale e
-  mantiene semplice l'API iniziale; `Vec<u8>` evita di limitare il database a
-  dati testuali. Scegliere prima di pubblicare l'API.
+- **Valori binari:** mantenere invariati tutti i byte e chiarire che la
+  conversione da e verso il testo è responsabilità del chiamante.
 - **Semantica degli errori:** duplicati, chiavi mancanti e risultato di
   `delete` devono essere uniformi tra API, test e documentazione.
 - **Confine con V0.2:** evitare di introdurre `open(path)` o promesse di

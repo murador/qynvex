@@ -58,7 +58,7 @@ accessibile all'applicazione.
 | Core | Crea e possiede lo storage, gestisce la vita dell'istanza ed espone le operazioni. | Delega allo storage senza esporne rappresentazione o mutabilità interna. |
 | Contratto Key-Value interno | Definisce le operazioni e le stesse semantiche osservabili del core. | Privato al crate; è un confine logico, non un impegno a introdurre un `trait`. |
 | Storage in memoria | Possiede le coppie, applica le regole su presenza e assenza e restituisce i risultati. | La sola implementazione V0.1; nessun accesso a disco. |
-| Errori | Rende distinguibili duplicato e chiave assente durante l'aggiornamento. | Tipo pubblico indipendente da `HashMap`, usato anche internamente. |
+| Errori | Rende distinguibili duplicato, chiave assente durante l'aggiornamento ed eventuali errori operativi. | Tipo pubblico indipendente da `HashMap`, usato anche internamente. |
 
 Il core può contenere direttamente `MemoryStore`: il confine è dato dai metodi
 interni e dalla visibilità dei moduli. Non servono `trait`, generici, oggetti
@@ -68,24 +68,33 @@ né compatibilità invariata per requisiti futuri.
 
 ## Contratti e comportamento
 
-Proposta di superficie pubblica, da confermare prima della pubblicazione:
+Superficie pubblica implementata, da confermare prima della stabilizzazione:
 
 ```rust
 impl Qynvex {
     pub fn new() -> Self;
     pub fn insert(&mut self, key: &str, value: &[u8]) -> Result<(), QynvexError>;
-    pub fn get(&self, key: &str) -> Option<Vec<u8>>;
+    pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>, QynvexError>;
     pub fn update(&mut self, key: &str, value: &[u8]) -> Result<(), QynvexError>;
-    pub fn delete(&mut self, key: &str) -> bool;
+    pub fn delete(&mut self, key: &str) -> Result<bool, QynvexError>;
 }
 ```
 
 | Operazione | Chiave presente | Chiave assente |
 | --- | --- | --- |
 | `insert` | Errore tipizzato di duplicato; valore invariato. | Inserisce e restituisce `Ok(())`. |
-| `get` | Restituisce `Some` con una copia posseduta del valore. | Restituisce `None`. |
+| `get` | Restituisce `Ok(Some(...))` con una copia posseduta del valore. | Restituisce `Ok(None)`. |
 | `update` | Sostituisce il valore e restituisce `Ok(())`. | Errore tipizzato di chiave assente; stato invariato. |
-| `delete` | Rimuove la coppia e restituisce `true`. | Restituisce `false`; stato invariato. |
+| `delete` | Rimuove la coppia e restituisce `Ok(true)`. | Restituisce `Ok(false)`; stato invariato. |
+
+`get` e `delete` possono inoltre restituire `Err(QynvexError)` in caso di
+errore operativo, distinto dall'assenza della chiave. Il core propaga gli
+errori dello storage senza convertirli in `None` o `false`. Lo storage in
+memoria V0.1 non prevede attualmente errori operativi recuperabili specifici
+per queste operazioni: il tipo `Result` riserva la possibilità di segnalarli,
+senza promettere la gestione di panic o errori di allocazione. Eventuali
+varianti e garanzie sullo stato dopo un errore operativo saranno definite
+insieme alle relative cause.
 
 Le chiavi sono stringhe UTF-8; i valori sono byte arbitrari, anche non UTF-8.
 Lo storage conserva copie possedute e `get` restituisce una copia indipendente.
@@ -95,13 +104,16 @@ un'istanza vuota e indipendente; la distruzione dell'istanza ne elimina i dati.
 Le scritture richiedono `&mut self`, la lettura `&self`: non viene introdotta
 sincronizzazione concorrente interna. Gli errori pubblici implementano
 `Display` e `std::error::Error` e sono distinguibili senza interpretare testo.
+`QynvexError` è esportato dal crate con le varianti `DuplicateKey` per
+`insert` e `KeyNotFound` per `update`. Il core espone le operazioni e le
+delega allo storage privato in memoria.
 
 ## Diagramma delle classi UML 2 — tipi Rust
 
 Il diagramma integra quello delle componenti: le classi UML rappresentano
-`struct` Rust, mentre `QynvexError` rappresenta un `enum`. È una proposta di
-organizzazione interna, non un'implementazione già esistente; i nomi dei campi
-e delle varianti di errore sono illustrativi.
+`struct` Rust, mentre `QynvexError` rappresenta l'`enum` implementato.
+Il motore e lo storage in memoria sono implementati; lo storage rimane un
+componente privato.
 
 ![Diagramma delle classi e dei tipi Rust](./classi-v0.1-core-key-value.png)
 
@@ -114,17 +126,17 @@ class Qynvex <<struct pubblica>> {
   - storage: MemoryStore
   + {static} new(): Qynvex
   + insert(&mut self, key: &str, value: &[u8]): Result<(), QynvexError>
-  + get(&self, key: &str): Option<Vec<u8>>
+  + get(&self, key: &str): Result<Option<Vec<u8>>, QynvexError>
   + update(&mut self, key: &str, value: &[u8]): Result<(), QynvexError>
-  + delete(&mut self, key: &str): bool
+  + delete(&mut self, key: &str): Result<bool, QynvexError>
 }
 
 class MemoryStore <<struct interna>> {
   - entries: HashMap<String, Vec<u8>>
   ~ insert(&mut self, key: &str, value: &[u8]): Result<(), QynvexError>
-  ~ get(&self, key: &str): Option<Vec<u8>>
+  ~ get(&self, key: &str): Result<Option<Vec<u8>>, QynvexError>
   ~ update(&mut self, key: &str, value: &[u8]): Result<(), QynvexError>
-  ~ delete(&mut self, key: &str): bool
+  ~ delete(&mut self, key: &str): Result<bool, QynvexError>
 }
 
 enum QynvexError <<pubblico>> {
@@ -156,9 +168,9 @@ Il rombo pieno indica che il motore possiede lo storage; le frecce tratteggiate
 indicano dipendenze. `+` indica elementi pubblici, `-` campi privati e `~`
 operazioni interne accessibili al core, non all'applicazione: la loro
 visibilità Rust precisa sarà definita nell'implementazione. `new` è una
-funzione associata, non un metodo con `self`. Le varianti dell'errore devono
-distinguere duplicato e chiave assente durante `update`; nomi e contenuto
-restano da definire. Non è previsto un `trait` di storage nella V0.1.
+funzione associata, non un metodo con `self`. Le varianti dell'errore
+distinguono duplicato e chiave assente durante `update`. Non è previsto un
+`trait` di storage nella V0.1.
 
 ## Diagramma di sequenza UML 2 — insert
 
@@ -197,9 +209,103 @@ end
 @enduml
 ```
 
-Il risultato è un `Result<(), QynvexError>`; il nome concreto della variante
-per il duplicato resta da definire. I valori sono byte arbitrari: lo storage
-non interpreta né converte il loro contenuto.
+Il risultato previsto è un `Result<(), QynvexError>`; la variante per il
+duplicato è `DuplicateKey`. I valori sono byte arbitrari: lo storage non
+interpreta né converte il loro contenuto.
+
+## Diagramma di sequenza UML 2 — get
+
+La lettura restituisce una copia indipendente. Il ramo di errore rappresenta
+un eventuale errore operativo, non un errore attualmente previsto dalla
+`HashMap` in memoria.
+
+![Diagramma di sequenza dell'operazione get](./sequenza-get-v0.1.png)
+
+```plantuml
+@startuml
+actor "Applicazione Rust" as App
+participant "Core\nQynvex" as Core
+participant "Storage\nMemoryStore" as Store
+
+App -> Core : get(key: &str)
+Core -> Store : get(key)
+Store -> Store : cerca la chiave
+
+alt Chiave presente
+  Store -> Store : copia il valore
+  Store --> Core : Ok(Some(copia))
+  Core --> App : Ok(Some(copia))
+else Chiave assente
+  Store --> Core : Ok(None)
+  Core --> App : Ok(None)
+else Eventuale errore operativo
+  Store --> Core : Err(errore operativo)
+  Core --> App : Err(errore operativo)
+end
+@enduml
+```
+
+## Diagramma di sequenza UML 2 — update
+
+L'aggiornamento modifica solo una chiave esistente; in caso di assenza
+restituisce un errore e lascia invariato lo stato.
+
+![Diagramma di sequenza dell'operazione update](./sequenza-update-v0.1.png)
+
+```plantuml
+@startuml
+actor "Applicazione Rust" as App
+participant "Core\nQynvex" as Core
+participant "Storage\nMemoryStore" as Store
+
+App -> Core : update(key: &str, value: &[u8])
+Core -> Store : update(key, value)
+Store -> Store : valuta la presenza della chiave
+
+alt Chiave presente
+  Store -> Store : sostituisce il valore con una copia posseduta
+  Store --> Core : Ok(())
+  Core --> App : Ok(())
+else Chiave assente
+  note right of Store : Stato invariato
+  Store --> Core : Err(errore di chiave assente)
+  Core --> App : Err(errore di chiave assente)
+end
+@enduml
+```
+
+## Diagramma di sequenza UML 2 — delete
+
+L'assenza non è un errore; il ramo di errore operativo è previsto dal
+contratto, ma non ha attualmente una causa recuperabile specifica nello
+storage in memoria V0.1.
+
+![Diagramma di sequenza dell'operazione delete](./sequenza-delete-v0.1.png)
+
+```plantuml
+@startuml
+actor "Applicazione Rust" as App
+participant "Core\nQynvex" as Core
+participant "Storage\nMemoryStore" as Store
+
+App -> Core : delete(key: &str)
+Core -> Store : delete(key)
+Store -> Store : valuta la presenza della chiave
+
+alt Chiave presente
+  Store -> Store : rimuove la coppia
+  Store --> Core : Ok(true)
+  Core --> App : Ok(true)
+else Chiave assente
+  note right of Store : Stato invariato
+  Store --> Core : Ok(false)
+  Core --> App : Ok(false)
+else Eventuale errore operativo
+  Store --> Core : Err(errore operativo)
+  Core --> App : Err(errore operativo)
+end
+@enduml
+```
 
 ## Organizzazione proposta
 
@@ -228,9 +334,10 @@ dati restano privati al crate; il chiamante non dipende dai loro nomi.
 - **Persistenza V0.2:** riprogettare il confine interno quando saranno note le
   garanzie di WAL, recupero, sincronizzazione e durabilità. Non basta sostituire
   la `HashMap`: apertura, errori I/O e coordinamento delle scritture richiedono
-  un progetto esplicito. In particolare `get -> Option<Vec<u8>>` e
-  `delete -> bool` non possono rappresentare errori I/O; una soluzione
-  persistente potrebbe richiedere nuove API o firme incompatibili.
+  un progetto esplicito. I `Result` di `get` e `delete` consentono di
+  rappresentare errori, ma non definiscono ancora varianti I/O né garanzie
+  di recupero o di stato: la persistenza potrebbe richiedere altre modifiche
+  all'API.
 - **Altri requisiti:** introdurre un'interfaccia Rust esplicita solo se un
   secondo backend o altre esigenze concrete la giustificano. Documenti,
   indici, query, rete e transazioni non fanno parte di questo design V0.1.
@@ -246,5 +353,24 @@ dati restano privati al crate; il chiamante non dipende dai loro nomi.
   distinto da una chiave assente e che la copia restituita sia indipendente.
 - Verificare che gli errori siano distinguibili per tipo e che il crate compili
   senza esporre lo storage; eseguire formattazione, test e lint del progetto.
+- Se saranno introdotti errori operativi per `get` o `delete`, verificarne la
+  propagazione distinta da `Ok(None)` e `Ok(false)`.
 - Non usare test di riavvio come prova di persistenza V0.1: la perdita dei
   dati alla fine della vita dell'istanza è il comportamento previsto.
+
+### Esecuzione dei test
+
+Con la toolchain Rust e Cargo installati, dalla radice del repository eseguire:
+
+```sh
+cargo test
+```
+
+Il comando esegue tutti i test unitari, i test d'integrazione e gli esempi
+verificabili nella documentazione. Per eseguire solo gruppi specifici:
+
+```sh
+cargo test --lib                          # test unitari della libreria
+cargo test --test key_value --test error  # test d'integrazione
+cargo test --doc                          # esempi nella documentazione
+```

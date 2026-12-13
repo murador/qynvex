@@ -47,9 +47,14 @@ Il contratto mantiene le chiavi testuali e supporta valori binari arbitrari:
 - `insert` fallisce se la chiave esiste già.
 - `update` fallisce se la chiave non esiste.
 - `insert` e `update` restituiscono `Result<(), QynvexError>`.
-- `get` restituisce `Option<Vec<u8>>`: `None` indica una chiave assente e
-  `Some` contiene una copia indipendente del valore.
-- `delete` restituisce `bool`: `false` indica che la chiave non esisteva.
+- `get` restituisce `Result<Option<Vec<u8>>, QynvexError>`: `Ok(None)`
+  indica una chiave assente e `Ok(Some(...))` contiene una copia indipendente
+  del valore.
+- `delete` restituisce `Result<bool, QynvexError>`: `Ok(false)` indica che la
+  chiave non esisteva e `Ok(true)` che è stata rimossa.
+- Per `get` e `delete`, `Err` segnala un eventuale errore operativo, distinto
+  dall'assenza. Lo storage in memoria V0.1 non prevede attualmente errori
+  operativi recuperabili specifici per queste operazioni.
 - I metodi accettano chiavi `&str` e valori `&[u8]` in prestito; lo storage ne
   conserva copie possedute. La codifica e decodifica del testo spettano al
   chiamante; i byte non devono necessariamente essere UTF-8.
@@ -72,6 +77,12 @@ documentate prima di stabilizzare l'API pubblica.
   sono sufficienti.
 
 **Verifica:** il crate compila senza funzionalità applicative.
+
+Il package è una libreria Cargo denominata `qynvex`, versione `0.1.0`,
+edizione Rust 2024, senza dipendenze esterne. I comandi standard sono
+`cargo build`, `cargo test`, `cargo fmt --check` e
+`cargo clippy -- -D warnings`. I moduli applicativi saranno introdotti nelle
+fasi successive.
 
 ### 2. Definire tipi ed errori del Core
 

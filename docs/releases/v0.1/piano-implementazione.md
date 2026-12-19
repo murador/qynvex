@@ -6,9 +6,9 @@ Realizzare la prima versione funzionante di Qynvex come libreria Rust con un
 motore Key-Value interamente in memoria. La milestone deve fornire un nucleo
 minimo utilizzabile e verificabile, su cui aggiungere la persistenza in V0.2.
 
-Il piano deriva dalla [baseline architetturale](./baseline_architetturale1.0.md),
+Il piano deriva dalla [baseline architetturale](../../architecture/baseline-v1.0.md),
 in particolare dalle sezioni 4, 5, 6.1, 11.1, 12 e 13.1.
-Il [design delle componenti V0.1](./design-componenti-v0.1-core-key-value.md)
+Il [design delle componenti V0.1](./design.md)
 descrive i confini dei moduli e i contratti proposti.
 
 ## Risultato atteso

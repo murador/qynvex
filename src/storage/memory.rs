@@ -4,10 +4,17 @@ use crate::QynvexError;
 
 #[derive(Default)]
 pub(crate) struct MemoryStore {
+    // HashMap privata: il core possiede questa struttura e il modulo storage
+    // ne controlla l'accesso. Le chiavi e i valori sono copie indipendenti.
     entries: HashMap<String, Vec<u8>>,
 }
 
 impl MemoryStore {
+    // Inserisce una coppia solo se la chiave è assente.
+    //
+    // key viene convertita in String posseduto e value in Vec<u8> posseduto,
+    // così le successive modifiche ai buffer del chiamante non alterano lo store.
+    // Entry::Occupied impedisce la sovrascrittura e restituisce DuplicateKey.
     pub(crate) fn insert(&mut self, key: &str, value: &[u8]) -> Result<(), QynvexError> {
         match self.entries.entry(key.to_owned()) {
             Entry::Vacant(entry) => {
@@ -18,16 +25,29 @@ impl MemoryStore {
         }
     }
 
+    // Cerca una chiave senza modificare lo stato.
+    //
+    // None rappresenta assenza della chiave. Se presente, cloned restituisce
+    // una copia indipendente del Vec<u8>, lasciando il valore interno intatto.
     pub(crate) fn get(&self, key: &str) -> Result<Option<Vec<u8>>, QynvexError> {
         Ok(self.entries.get(key).cloned())
     }
 
+    // Aggiorna esclusivamente una chiave già presente.
+    //
+    // get_mut restituisce un riferimento mutabile solo in caso di presenza;
+    // altrimenti viene restituito KeyNotFound senza modificare lo stato.
+    // Il nuovo Vec viene creato per copia prima di sostituire il valore esistente.
     pub(crate) fn update(&mut self, key: &str, value: &[u8]) -> Result<(), QynvexError> {
         let current = self.entries.get_mut(key).ok_or(QynvexError::KeyNotFound)?;
         *current = value.to_vec();
         Ok(())
     }
 
+    // Elimina una coppia in modo condizionale.
+    //
+    // remove restituisce Some soltanto se la chiave esisteva. In tal caso il
+    // metodo restituisce true; l'assenza restituisce false, non un errore.
     pub(crate) fn delete(&mut self, key: &str) -> Result<bool, QynvexError> {
         Ok(self.entries.remove(key).is_some())
     }
@@ -37,6 +57,8 @@ impl MemoryStore {
 mod tests {
     use super::*;
 
+    // Verifica il comportamento combinato delle quattro operazioni e conferma
+    // che chiavi diverse restano indipendenti durante lettura ed eliminazione.
     #[test]
     fn crud_keeps_keys_independent() {
         let mut store = MemoryStore::default();
@@ -52,6 +74,8 @@ mod tests {
         assert_eq!(store.delete("first"), Ok(false));
     }
 
+    // Verifica che un inserimento duplicato sia un errore e che il valore
+    // precedente non venga sostituito neanche parzialmente.
     #[test]
     fn duplicate_insert_does_not_replace_value() {
         let mut store = MemoryStore::default();
@@ -63,6 +87,8 @@ mod tests {
         assert_eq!(store.get("key"), Ok(Some(b"original".to_vec())));
     }
 
+    // Verifica che l'aggiornamento di una chiave assente restituisca
+    // KeyNotFound senza creare la chiave o modificare le coppie esistenti.
     #[test]
     fn update_missing_key_does_not_modify_store() {
         let mut store = MemoryStore::default();
@@ -75,6 +101,8 @@ mod tests {
         assert_eq!(store.get("existing"), Ok(Some(b"value".to_vec())));
     }
 
+    // Verifica copie indipendenti, valori vuoti e preservazione dei byte
+    // arbitrari, inclusi zero e sequenze non valide come testo UTF-8.
     #[test]
     fn stores_empty_and_arbitrary_bytes_and_copies_inputs_and_outputs() {
         let mut store = MemoryStore::default();
@@ -100,6 +128,8 @@ mod tests {
         assert_eq!(store.get("chiave-è"), Ok(Some(vec![0xfe, 0])));
     }
 
+    // Verifica che due istanze di MemoryStore siano indipendenti:
+    // la scrittura sulla prima non deve comparire nella seconda.
     #[test]
     fn stores_are_independent() {
         let mut first = MemoryStore::default();

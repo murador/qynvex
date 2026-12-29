@@ -7,8 +7,8 @@ i documenti progettuali delle singole versioni.
 
 | Milestone | Stato | Evidenza |
 | --- | --- | --- |
-| V0.1 - Core Key-Value | Completata | [Piano](./releases/v0.1/piano-implementazione.md), [design](./releases/v0.1/design.md) |
-| V0.2 - Persistence | Da fare | WAL, recupero, test di riavvio |
+| V0.1 - Core Key-Value | Chiusa | [Verbale V0.1.0](./releases/v0.1/chiusura.md) |
+| V0.2 - Persistence | In progettazione | [Design](./releases/v0.2/design.md), [piano](./releases/v0.2/piano-implementazione.md) |
 | V0.3 - Document Store | Da fare | Collezioni e documenti con ID |
 | V0.4-V0.5 - Indici e full-text | Da fare | Metadati, indici e ricerca testuale |
 | V0.6-V0.7 - Ricerca vettoriale e ibrida | Da fare | Embedding e retrieval combinato |
@@ -25,6 +25,8 @@ fine dell'istanza o del processo.
 - [V0.1 design](./releases/v0.1/design.md): componenti, tipi, sequenze e confini dell'implementazione.
 
 ## Decisioni
+
+- [ADR-009: conferma delle scritture e recupero](./adr/009-durabilita.md) (proposta V0.2, dettaglia ADR-004).
 
 Le decisioni architetturali registrate nella baseline hanno lo stato definito dalla baseline. Quando una decisione cambia, aggiungere un ADR numerato nella cartella `adr/` e aggiornare il documento interessato.
 

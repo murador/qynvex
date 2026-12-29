@@ -5,7 +5,7 @@ La baseline architetturale resta la visione delle evoluzioni future.
 
 ## V0.1 - Core e Key-Value
 
-**Stato: completata**
+**Stato: chiusa il 29 dicembre 2026** — [Verbale V0.1.0](./releases/v0.1/chiusura.md)
 
 Implementato:
 
@@ -34,7 +34,11 @@ Documenti:
 
 ## V0.2 - Persistence
 
-**Stato: da fare**
+**Stato: in progettazione, non implementata**
+
+[Design e diagrammi UML](./releases/v0.2/design.md) ·
+[Piano di implementazione](./releases/v0.2/piano-implementazione.md) ·
+[ADR-009 proposta](./adr/009-durabilita.md)
 
 - Progettare il formato del WAL e le relative garanzie.
 - Definire i criteri di append, flush e sincronizzazione.
@@ -85,7 +89,7 @@ Documenti:
 
 ## Ordine di lavoro raccomandato
 
-1. Concludere il disegno operativo della persistenza V0.2.
-2. Registrare decisioni ancora aperte come ADR.
+1. Riesaminare la proposta ADR-009 e le garanzie di recupero.
+2. Chiudere le decisioni aperte del design prima di stabilizzare il formato su disco.
 3. Implementare WAL e recupero con test di riavvio.
 4. Solo dopo la persistenza, estendere il modello dati verso i documenti V0.3.

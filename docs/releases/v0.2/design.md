@@ -1,13 +1,14 @@
-# Design delle componenti V0.2 — Persistence
+# Design delle componenti V0.2 — Reliable Persistence
 
 ## Scopo e stato
 
 **Proposta, non implementata.** Estendere il [Core V0.1](../v0.1/design.md)
 per riaprire un database dopo la chiusura del processo, conservando le
-mutazioni confermate. La [baseline](../../architecture/baseline-v1.0.md)
-indica WAL e snapshot; [ADR-009](../../adr/009-durabilita.md) propone quando
-confermare una scrittura. Il [piano](./piano-implementazione.md) definisce
-come verificare le garanzie.
+mutazioni confermate. Il [registro ADR](../../adr/README.md) motiva le
+scelte; il [piano](./piano-implementazione.md) definisce come verificarle.
+La garanzia riguarda una mutazione alla volta, non transazioni multi-oggetto.
+La prima qualificazione prevista è Linux x86-64 e ARM64 su Ext4 locale;
+WSL2 serve allo sviluppo e ai test di processo ([ADR-010](../../adr/010-piattaforme.md)).
 
 ## Diagramma delle componenti UML 2
 
@@ -47,19 +48,37 @@ richiamare l'API che scrive il log. Nessun backend generico è necessario.
 ```rust
 // Firme proposte nell'impl di Qynvex
 pub fn new() -> Self;
+pub fn create(path: impl AsRef<std::path::Path>) -> Result<Self, QynvexError>;
 pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, QynvexError>;
+pub fn checkpoint(&mut self) -> Result<(), QynvexError>;
 ```
 
-- `new()` e `Default` restano volatili, senza accesso al filesystem.
-- `open` riceve una directory. Crea un database solo su percorso nuovo o
-  vuoto; non interpreta file mancanti in un database esistente come dati
-  vuoti. Mantiene un lock esclusivo su un file stabile, distinto dal WAL,
-  fino alla distruzione dell'istanza. Una seconda apertura fallisce subito.
-- Distinguere errori di dominio, I/O, database occupato, dati corrotti,
-  formato incompatibile, limiti superati ed esito incerto. Conservare la
-  causa I/O tramite `Error::source` implica riesaminare `Copy`, `Clone`, `Eq`
-  e i test che confrontano `Result` interi. Anche nuove varianti possono
-  rompere i `match` esaustivi: documentare la migrazione prima del rilascio.
+- `new()` e `Default` restano volatili, senza file né limiti di persistenza.
+- `create(path)` richiede un padre esistente. Se il percorso esiste già,
+  anche vuoto, restituisce `DatabaseAlreadyExists`.
+- `open(path)` apre solo database inizializzati. Non crea file mancanti.
+- `checkpoint()` pubblica lo snapshot e compatta il WAL su richiesta.
+  Il comportamento in modalità volatile resta da decidere in M0.
+
+Per errori, stato dell'istanza e migrazione dei chiamanti vedere
+[ADR-015](../../adr/015-errori.md).
+
+### Creazione durevole
+
+1. Creare in esclusiva la directory e il file stabile `LOCK`. Acquisire
+   il lock esclusivo senza attesa e rendere persistente il file.
+2. Generare una sola volta il Database ID (UUID v4). Scrivere in `wal.tmp`
+   l'header con questo ID e base LSN zero.
+3. Eseguire `sync_all()` sul temporaneo e rinominarlo in `wal` nella stessa directory.
+4. Sincronizzare la directory del database e il padre prima di restituire l'istanza.
+
+Anche `open` acquisisce il [lock](../../adr/011-lock.md) prima del recupero.
+Mantenerlo per tutta la vita dell'istanza, senza sostituirlo durante le
+rotazioni. In caso di contesa restituire subito `DatabaseBusy`.
+Se la creazione è stata interrotta, l'assenza di `LOCK` o del WAL definitivo
+impedisce l'apertura: conservare gli artefatti per la diagnosi. Con un WAL
+valido completare le sincronizzazioni necessarie prima dell'uso, inclusa
+quella del padre ([ADR-012](../../adr/012-creazione-apertura.md)).
 
 ### Contratto CRUD e registrazione nel WAL
 
@@ -114,6 +133,9 @@ record ricostruisce lo stato finale: `get("k")` restituisce `Ok(None)`.
 
 ## Diagramma delle classi UML 2 — tipi Rust
 
+Vista parziale dei tipi interni e del percorso di riapertura; le firme
+complete sono nel [contratto pubblico](#contratto-pubblico-proposto).
+
 ![Tipi interni e ciclo di vita](./assets/classi.png)
 
 ```plantuml
@@ -155,7 +177,12 @@ Recovery ..> MemoryStore
 @enduml
 ```
 
-## Formato proposto del WAL
+## Formato binario v1
+
+Il [layout di riferimento e i vettori binari](../../architecture/decisioni-architetturali-e-strategia-ai-native-v0.2.md#43-header-wal-formato-v1)
+specificano i byte da congelare in M0. La versione del formato è
+indipendente da quella del crate. Il Database ID occupa 16 byte in ordine
+UUID convenzionale e non cambia con il checkpoint.
 
 Il file `wal` cresce solo per accodamento tra due checkpoint. Interi senza segno little-endian,
 nessun padding o serializzazione diretta di strutture Rust. LSN indica il
@@ -163,15 +190,36 @@ numero progressivo di una mutazione, a partire da 1, senza riuso dopo snapshot.
 
 | Parte | Campi in ordine |
 | --- | --- |
-| File | Magic `QWAL` (4 byte), versione `u16` = 1, LSN di base `u64` (0 all'inizio), CRC32C `u32` dei campi precedenti |
+| Header WAL (34 byte) | Magic `QWAL` (4 byte), versione `u16` = 1, Database ID, LSN di base `u64` (0 all'inizio), CRC32C `u32` dei 30 byte precedenti |
 | Intestazione record | LSN `u64`, operazione `u8` (1 insert, 2 update, 3 delete), lunghezze chiave e valore `u32`, CRC32C `u32` dei campi dell'intestazione precedenti |
 | Corpo | Chiave UTF-8, valore binario, CRC32C `u32` di intestazione completa e payload |
+| Snapshot (42 byte fissi) | Magic `QSNP`, versione `u16` = 1, Database ID, ultimo LSN `u64`, numero di coppie `u64`, coppie, CRC32C `u32` di tutti i byte precedenti |
 
 Le lunghezze contano byte. Per `delete` il valore ha lunghezza zero; per
 `insert` e `update` zero rappresenta un valore vuoto. Controllare il CRC
 dell'intestazione prima di usare le lunghezze, poi limiti, somme e offset
 senza overflow, prima di allocare. Rifiutare record non rappresentabili
 prima dell'append. Il checksum rileva errori accidentali, non autentica i dati.
+
+### Limiti persistenti
+
+Valori iniziali da validare ([ADR-014](../../adr/014-limiti-crc.md)):
+
+| Grandezza | Massimo incluso |
+| --- | ---: |
+| Chiave UTF-8, anche vuota | 64 KiB |
+| Valore binario, anche vuoto | 64 MiB |
+| Coppie attive | 10.000.000 |
+| Snapshot completo | 4 GiB |
+| Record WAL (21 byte di header e 4 di CRC finale oltre al payload) | 67.174.425 byte |
+| WAL incluso header | 8 GiB |
+| LSN di mutazione | `u64::MAX` |
+
+Prima dell'append preparare le risorse e calcolare con aritmetica
+controllata il numero di coppie e la dimensione serializzata risultanti.
+Rifiutare i superamenti con `LimitExceeded`, il superamento del limite
+WAL con `CheckpointRequired` e l'esaurimento degli LSN con `LsnExhausted`.
+Nessuno di questi rifiuti modifica memoria, WAL o LSN.
 
 ## Sequenza UML 2 — scrittura persistente
 
@@ -238,7 +286,8 @@ end
 @enduml
 ```
 
-1. Senza snapshot partire vuoti a `S = 0`. La base del WAL non può superare
+1. Senza snapshot partire vuoti a `S = 0` e richiedere base WAL zero.
+   Con snapshot verificare che i Database ID coincidano. La base del WAL non può superare
    `S`. Verificare LSN consecutivi dalla base + 1, anche per i record già
    inclusi nello snapshot. Il log deve arrivare almeno a `S` se la base è
    precedente. Non applicare due volte i record fino a `S`.
@@ -249,13 +298,16 @@ end
    UTF-8 o replay incompatibile con lo stato interrompono l'apertura senza
    saltare record né esporre dati parziali. Una troncatura esterna a un
    confine valido può essere indistinguibile da un log più corto.
+4. Sincronizzare WAL recuperato, eventuali riparazioni e directory interessate
+   prima di esporre lo stato temporaneo. In caso di errore rilasciare il lock.
 
 ## Snapshot e compattazione
 
-Con scritture sospese, salvare lo stato al LSN `S` in un file temporaneo
-nella stessa directory: magic `QSNP`, versione, `S`, numero di coppie,
-coppie con lunghezze esplicite e checksum globale. Rifiutare duplicati,
-file incompleti o checksum non valido. Non usare file temporanei nel replay.
+Con scritture sospese, salvare lo stato al LSN `S` in `snapshot.tmp`
+nella stessa directory. Ordinare le chiavi per byte UTF-8; per ogni coppia
+scrivere le due lunghezze `u32`, poi chiave e valore. Rifiutare duplicati,
+file incompleti, byte in eccesso o checksum non valido. Non usare file
+temporanei nel replay. Il nuovo WAL conserva il Database ID e ha base `S`.
 
 ![Pubblicazione dello snapshot e rotazione del log](./assets/sequenza-snapshot.png)
 
@@ -279,14 +331,15 @@ Wal --> Qynvex : usa nuovo file per append
 Non sostituire il WAL prima della pubblicazione durevole dello snapshot.
 Tra le due sostituzioni il vecchio WAL è ancora valido: il recupero salta
 il prefisso fino a `S`. Dopo la rotazione uno snapshot mancante con base
-positiva è un errore. In caso di errore di pubblicazione sospendere l'uso
-del motore e riaprire; non annullare scritture già confermate.
+positiva è un errore. Se la pubblicazione è incerta, restituire
+`CheckpointUncertain` e bloccare l'istanza fino alla riapertura senza
+annullare le scritture confermate. Prima di ogni tentativo di pubblicazione,
+se lo stato precedente è integro, un errore può lasciare il motore operativo.
+La soglia automatica è rinviata alla V0.2.x ([ADR-016](../../adr/016-checkpoint.md)).
 
-## Decisioni aperte prima dell'implementazione
+## Da chiudere in M0
 
-- Filesystem e piattaforme supportati, lock e gestione di una creazione
-  interrotta prima della pubblicazione del primo WAL.
-- Limiti effettivi di chiave, valore e snapshot, libreria CRC32C e vettori
-  binari di riferimento per congelare il formato.
-- Rappresentazione degli errori pubblici e compatibilità dei chiamanti.
-- Attivazione dei checkpoint (esplicita o a soglia) e relativo costo.
+- Confermare MSRV, dipendenze e criteri di qualificazione dei filesystem.
+- Validare i limiti e congelare il formato con fixture indipendenti.
+- Stabilizzare varianti e campi degli errori e decidere se `checkpoint()`
+  volatile vada rifiutato o documentato come operazione senza effetto.

@@ -1,6 +1,8 @@
-//! Libreria embedded Key-Value in memoria.
+//! Libreria embedded Key-Value con modalità volatile e persistenza su filesystem.
 //!
-//! I dati sono mantenuti solo per la durata dell'istanza.
+//! Tracciabilità:
+//! - docs/releases/v0.2/design.md: esposizione API pubblica Core (Qynvex + QynvexError).
+//! - docs/releases/v0.2/piano-implementazione.md: convivenza modalità volatile e persistente.
 //!
 //! ```
 //! use qynvex::Qynvex;

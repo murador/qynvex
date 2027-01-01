@@ -11,6 +11,11 @@
 
 ---
 
+> **Baseline storica.** Il numero 1.0 identifica il documento, non una
+> release del motore. Per le revisioni successive consultare il
+> [registro ADR](../adr/README.md), il [design V0.2](../releases/v0.2/design.md)
+> e la [roadmap AI-native](../roadmap.md).
+
 # 1. Introduzione
 
 ## 1.1 Scopo del progetto
@@ -862,6 +867,8 @@ Dovranno essere previsti test specifici per:
 ---
 
 # 13. Roadmap di sviluppo
+
+Questa pianificazione iniziale è sostituita dalla [roadmap operativa](../roadmap.md).
 
 Lo sviluppo sarà incrementale.
 

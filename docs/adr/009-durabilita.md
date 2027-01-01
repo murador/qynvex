@@ -1,6 +1,6 @@
 # ADR-009 — Conferma delle scritture e recupero
 
-**Stato: proposta, 29 dicembre 2026.** Dettaglia ADR-004 della
+**Stato: proposta del 29 dicembre, condivisa il 31 dicembre 2026.** Dettaglia ADR-004 della
 [baseline](../architecture/baseline-v1.0.md) senza sostituirla.
 
 ## Contesto
@@ -26,7 +26,8 @@ accettare scritture. Non affidare la durabilità a `Drop`.
 | Dopo successo | Operazione recuperata, salvo successive modifiche valide |
 
 Un errore durante append, flush o sincronizzazione rende incerto l'esito:
-bloccare ulteriori operazioni sull'istanza e richiedere la riapertura.
+restituire `CommitUncertain` e rifiutare anche le letture con
+`RecoveryRequired` fino alla riapertura ([ADR-015](./015-errori.md)).
 Non ritentare automaticamente. Un errore di validazione, invece, non tocca
 né log né memoria e lascia l'istanza utilizzabile.
 
@@ -43,3 +44,5 @@ né log né memoria e lascia l'istanza utilizzabile.
 
 Prima dell'accettazione verificare i punti di arresto e il supporto del
 filesystem come indicato nel [piano V0.2](../releases/v0.2/piano-implementazione.md).
+
+

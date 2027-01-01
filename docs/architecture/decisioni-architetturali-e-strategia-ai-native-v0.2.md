@@ -8,6 +8,12 @@
 
 ---
 
+> **Nota di lettura.** Il testo fotografa la discussione del 31 dicembre.
+> Per lo stato successivo della formalizzazione consultare il
+> [registro ADR](../adr/README.md), il [design](../releases/v0.2/design.md),
+> il [piano V0.2](../releases/v0.2/piano-implementazione.md) e la
+> [roadmap](../roadmap.md).
+
 ## 1. Visione e obiettivi
 
 Qynvex non deve essere un database relazionale tradizionale al quale aggiungere funzionalità AI. Deve essere un motore dati progettato per la memoria, la conoscenza e il contesto utilizzati e prodotti dai sistemi di intelligenza artificiale.

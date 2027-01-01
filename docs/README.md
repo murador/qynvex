@@ -1,34 +1,34 @@
 # Documentazione Qynvex
 
-Questa cartella separa la visione architetturale, lo stato delle milestone e
-i documenti progettuali delle singole versioni.
+Qynvex è un motore embedded in Rust per la memoria e il contesto dei sistemi AI.
+La **V0.1** offre un archivio Key-Value volatile. In **V0.2** è ora presente una
+prima implementazione della persistenza con create/open, WAL, lock esclusivo,
+replay all'avvio e checkpoint con snapshot + compattazione del WAL.
 
-## Stato
+## Da dove iniziare
 
-| Milestone | Stato | Evidenza |
+| Per capire… | Documento | Contenuto |
 | --- | --- | --- |
-| V0.1 - Core Key-Value | Chiusa | [Verbale V0.1.0](./releases/v0.1/chiusura.md) |
-| V0.2 - Persistence | In progettazione | [Design](./releases/v0.2/design.md), [piano](./releases/v0.2/piano-implementazione.md) |
-| V0.3 - Document Store | Da fare | Collezioni e documenti con ID |
-| V0.4-V0.5 - Indici e full-text | Da fare | Metadati, indici e ricerca testuale |
-| V0.6-V0.7 - Ricerca vettoriale e ibrida | Da fare | Embedding e retrieval combinato |
-| V0.8-V1.0 - Query, rete e LLM | Da fare | Query engine, API remota e integrazione RAG |
+| Cosa esiste e cosa viene dopo | [Roadmap](./roadmap.md) | Stato delle release e priorità AI-native |
+| Perché sono state fatte queste scelte | [Registro ADR](./adr/README.md) | Decisioni, alternative e conseguenze |
+| Come funzionerà la persistenza | [Design V0.2](./releases/v0.2/design.md) | API, formati, recupero e checkpoint |
+| Cosa serve per rilasciarla | [Piano V0.2](./releases/v0.2/piano-implementazione.md) | Milestone, prove e criteri di accettazione |
+| Come verificare requisito→codice→test | [Tracciabilità V0.2](./releases/v0.2/tracciabilita.md) | Mappa visuale e matrice di copertura |
 
-La V0.1 usa esclusivamente storage in memoria. I dati non sopravvivono alla
-fine dell'istanza o del processo.
+## Architettura e fonti
 
-## Percorsi
+Le [decisioni del 31 dicembre 2026](./architecture/decisioni-architetturali-e-strategia-ai-native-v0.2.md)
+raccolgono la strategia AI-native, i vettori binari di riferimento e le
+proprietà da verificare. Per stato e priorità usare la roadmap; per i
+contratti della release usare il design e gli ADR collegati.
+La [baseline 1.0](./architecture/baseline-v1.0.md) conserva la proposta
+iniziale e gli ADR-001–008, non il calendario corrente.
 
-- [Baseline architetturale](./architecture/baseline-v1.0.md): visione a lungo termine, moduli futuri, modello dei dati e strategia di persistenza.
-- [Roadmap operativa](./roadmap.md): stato sintetico e prossimi passi.
+## V0.1 — Core Key-Value (chiusa)
+
+- [Verbale V0.1.0](./releases/v0.1/chiusura.md): risultati e verifiche.
 - [V0.1 piano](./releases/v0.1/piano-implementazione.md): piano completo della prima milestone.
 - [V0.1 design](./releases/v0.1/design.md): componenti, tipi, sequenze e confini dell'implementazione.
-
-## Decisioni
-
-- [ADR-009: conferma delle scritture e recupero](./adr/009-durabilita.md) (proposta V0.2, dettaglia ADR-004).
-
-Le decisioni architetturali registrate nella baseline hanno lo stato definito dalla baseline. Quando una decisione cambia, aggiungere un ADR numerato nella cartella `adr/` e aggiornare il documento interessato.
 
 ## Verifica locale
 
@@ -39,3 +39,19 @@ cargo test
 cargo fmt --check
 cargo clippy -- -D warnings
 ```
+
+## Esempi manuali
+
+Per una prova rapida:
+
+```sh
+# CRUD volatile (nessun file su disco)
+cargo run --example volatile_crud
+
+# create/open con persistenza WAL (il path deve non esistere)
+cargo run --example persistent_roundtrip -- /tmp/qynvex-manual-db
+
+# verifica lock esclusivo: la seconda open fallisce con DatabaseBusy
+cargo run --example lock_contention -- /tmp/qynvex-lock-db
+```
+
